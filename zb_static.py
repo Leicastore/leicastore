@@ -130,7 +130,12 @@ def _render(payload: dict, out_file: Path, log=print, presets: dict | None = Non
         envelope = {"看板": payload, "区间": presets}
         # 真正加密数据的是派生出来的钥匙，不是总密码本身
         dkey = zb_crypt.data_key(pwd)
-        blob = zb_crypt.encrypt_json(envelope, dkey)
+        # 六个区间全开之后页面会超过 1MB（今年/去年/全部的合同明细最占地方），
+        # 手机上加载很慢。先 gzip 再加密，能小到 1/10 左右。
+        import gzip as _gz
+        _raw = json.dumps(envelope, ensure_ascii=False, default=str).encode("utf-8")
+        blob = zb_crypt.encrypt_bytes(_gz.compress(_raw, 6), dkey)
+        blob["z"] = 1
         boot = ("<script>window.__STATIC__=1;window.__LOCKED__=1;window.__ENC__="
                 + dump(blob) + ";")
         # 每人一个访问码：把数据钥匙按各自的码再包一份。

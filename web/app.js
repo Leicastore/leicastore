@@ -50,7 +50,13 @@
         got.forEach(function (buf, i) { ks.set(new Uint8Array(buf), i * 32); });
         var plain = new Uint8Array(cipher.length);
         for (var j = 0; j < cipher.length; j++) plain[j] = cipher[j] ^ ks[j];
-        return new TextDecoder().decode(plain);
+        if (!blob.z) return new TextDecoder().decode(plain);
+        // 数据是 gzip 过的（六个区间全开之后页面太大）
+        return new Response(
+          new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))
+        ).arrayBuffer().then(function (buf) {
+          return new TextDecoder().decode(new Uint8Array(buf));
+        });
       });
     });
   }
