@@ -459,8 +459,12 @@ def load_items(cfg: dict, tag: str = "", log=print):
     import zb_crypt as _zcp; cache = _zcp.load_json(cache_path, default={}) or {}
 
     e = cfg.get("智邦ERP") or {}
-    dr = e.get("日期范围") or {}
-    d_from, d_to = dr.get("开始") or "", dr.get("结束") or ""
+    # 产品明细的取数范围：动态取「去年 1 月 1 日 ~ 今天」。
+    # 以前用 config 里写死的 2026-01-01~2026-12-31，跨年后的新单就不抓了，
+    # 「今日销售」的明细会是空的。
+    import datetime as _dtp
+    _today = _dtp.date.today()
+    d_from, d_to = f"{_today.year - 1}-01-01", _today.isoformat()
     erp = ZbErp(e["地址"], e["账号"], e["密码"], e.get("串号") or "zb-scraper-01")
     erp.login(log=lambda *_: None)
     contracts = erp.contracts(d_from, d_to, page_size=300, log=None, cfg=cfg)
@@ -485,8 +489,12 @@ def main(argv=None) -> int:
 
     if args.抓取:
         from zb_erp import ErpSessionDown, ZbErp
-        dr = e.get("日期范围") or {}
-        d_from, d_to = dr.get("开始") or "", dr.get("结束") or ""
+        # 取数范围动态取「去年 1 月 1 日 ~ 今天」——
+        # 以前用 config 里写死的 2026-01-01~2026-12-31，跨年后新单抓不到，
+        # 「今日销售」的明细就是空的。
+        import datetime as _dtm
+        _today = _dtm.date.today()
+        d_from, d_to = f"{_today.year - 1}-01-01", _today.isoformat()
         erp = ZbErp(e["地址"], e["账号"], e["密码"], e.get("串号") or "zb-scraper-01")
         erp.login()
         contracts = erp.contracts(d_from, d_to, page_size=300, log=None, cfg=cfg)
