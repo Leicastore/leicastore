@@ -133,6 +133,29 @@ def _render(payload: dict, out_file: Path, log=print, presets: dict | None = Non
         # 六个区间全开之后页面会超过 1MB（今年/去年/全部的合同明细最占地方），
         # 手机上加载很慢。先 gzip 再加密，能小到 1/10 左右。
         import gzip as _gz
+        # 除了当前这一个区间，其余区间写成单独文件，点的时候再取。
+        # 六个区间全内嵌会让页面 214KB（gzip 108KB），国内打开十几秒；
+        # 拆出去以后主页面只有 ~70KB，快很多。
+        envelope = {"看板": payload, "区间": {}}
+        _pdir = Path(out_file).parent / "p"
+        _pdir.mkdir(parents=True, exist_ok=True)
+        _lazy = []
+        _i = 0
+        for _nm, _pv in (presets or {}).items():
+            if _pv is payload:
+                envelope["区间"][_nm] = payload
+                continue
+            _i += 1
+            _fname = f"{_i}.json"
+            _sraw = json.dumps({"看板": _pv}, ensure_ascii=False, default=str).encode("utf-8")
+            _sb = zb_crypt.encrypt_bytes(_gz.compress(_sraw, 6), dkey)
+            _sb["z"] = 1
+            (_pdir / _fname).write_text(json.dumps(_sb, ensure_ascii=False), encoding="utf-8")
+            envelope["区间"][_nm] = {"_lazy": "p/" + _fname}
+            _lazy.append(_nm)
+        if _lazy:
+            log(f"  其余区间按需加载: {', '.join(_lazy)}（p/*.json）")
+
         _raw = json.dumps(envelope, ensure_ascii=False, default=str).encode("utf-8")
         blob = zb_crypt.encrypt_bytes(_gz.compress(_raw, 6), dkey)
         blob["z"] = 1
@@ -170,6 +193,13 @@ def _render(payload: dict, out_file: Path, log=print, presets: dict | None = Non
 
     html = html.replace('<link rel="stylesheet" href="style.css">',
                         "<style>\n" + css + "\n</style>")
+    # 一个只有时间戳的小文件，前端检查更新时只取这个（不用反复下整个 200KB 页面）
+    try:
+        (Path(out_file).parent / "ver.txt").write_text(
+            str(payload.get("fetchedAt") or ""), encoding="utf-8")
+    except Exception:
+        pass
+
     html = html.replace('<script src="app.js"></script>',
                         boot + "\n<script>\n" + js + "\n</script>")
     title = payload.get("title") or "门店业绩看板"

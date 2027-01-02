@@ -116,6 +116,7 @@
       btn.textContent = '解密中…';
       err.textContent = '';
       resolveDataKey(v).then(function (key) {
+        window.__DKEY__ = key;
         return decryptBlob(window.__ENC__, key);
       }).then(function (txt) {
         var env = JSON.parse(txt);
@@ -544,6 +545,27 @@
     if (STATIC) {                    // 静态页：直接用嵌好的数据，不请求接口
       // 页面里可能嵌了好几个区间（本月/上月…），按当前选的取对应那份
       var pre = (window.__PRESETS__ || {})[state.preset];
+      if (pre && pre._lazy) {        // 这个区间是单独文件，点的时候才去取
+        loading(true, '正在打开「' + state.preset + '」…');
+        fetch(pre._lazy, { cache: 'no-cache' })
+          .then(function (r) { return r.json(); })
+          .then(function (blob2) { return decryptBlob(blob2, window.__DKEY__); })
+          .then(function (txt2) {
+            var p2 = JSON.parse(txt2)['看板'];
+            window.__PRESETS__[state.preset] = p2;
+            state.data = p2;
+            assignColors(p2);
+            try { syncChips(); } catch (e) {}
+            try { updateStaticBar(); } catch (e) {}
+            render();
+            loading(false);
+          })
+          .catch(function (err2) {
+            loading(false);
+            toast('这个区间没能打开（' + ((err2 && err2.message) || '网络问题') + '），再点一次试试', true);
+          });
+        return;
+      }
       state.data = pre || STATIC;
       assignColors(state.data);
       try { syncChips(); } catch (e) {}
@@ -1842,42 +1864,23 @@
   function checkFresh(manual) {
     if (_checking) return;
     _checking = true;
-    var url = location.pathname + '?v=' + Date.now();
-    fetch(url, { cache: 'no-store' })
+    // 只取一个几百字节的 ver.txt，别每次都下整个 200KB 页面
+    var base = location.pathname.replace(/[^/]*$/, '');
+    fetch(base + 'ver.txt?t=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (t) {
         _checking = false;
-        if (!t) { if (manual) toast('检查失败，稍后再试', true); return; }
-
-        // 加密页（数据是密文）：没有 __DATA__ 可比，改用明文时间戳 __UPDATED__
-        var um = t.match(/window\.__UPDATED__=("(?:[^"\\]|\\.)*");/);
-        if (um) {
-          var nu = '';
-          try { nu = JSON.parse(um[1]); } catch (e) {}
-          var cur = window.__UPDATED__ || (STATIC && STATIC.fetchedAt) || '';
-          if (nu && cur && nu !== cur) {
+        var nu = t ? String(t).trim() : '';
+        var cur = window.__UPDATED__ || (STATIC && STATIC.fetchedAt) || '';
+        if (nu) {
+          if (cur && nu !== cur) {
             location.replace(location.pathname + '?v=' + Date.now());
           } else if (manual) {
             toast('已是最新（数据抓取于 ' + (cur || '?') + '）');
           }
           return;
         }
-
-        var m = t.match(/window\.__DATA__=(\{[\s\S]*?\});/);
-        if (!m) { if (manual) toast('页面格式变了，刷新一下就好'); return; }
-        var nd;
-        try { nd = JSON.parse(m[1]); } catch (e) { return; }
-        if (nd.fetchedAt && nd.fetchedAt !== STATIC.fetchedAt) {
-          // 有新数据 —— 直接换成新页面
-          location.replace(location.pathname + '?v=' + Date.now());
-        } else if (manual) {
-          var mins = '';
-          try {
-            var ft = new Date(String(STATIC.fetchedAt).replace(' ', 'T') + '+08:00');
-            mins = Math.max(0, Math.round((Date.now() - ft) / 60000)) + ' 分钟前';
-          } catch (e) {}
-          toast('已是最新（数据抓取于 ' + (STATIC.fetchedAt || '?') + (mins ? '，' + mins : '') + '）');
-        }
+        if (manual) toast('检查失败，稍后再试', true);
       })
       .catch(function () { _checking = false; if (manual) toast('网络不通，稍后再试', true); });
   }
@@ -1913,6 +1916,7 @@
       }
       if (cached) {
         resolveDataKey(cached).then(function (key) {
+          window.__DKEY__ = key;
           return decryptBlob(window.__ENC__, key);
         }).then(function (txt) {
           var env = JSON.parse(txt);
