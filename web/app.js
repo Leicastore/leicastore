@@ -1848,6 +1848,21 @@
       .then(function (t) {
         _checking = false;
         if (!t) { if (manual) toast('检查失败，稍后再试', true); return; }
+
+        // 加密页（数据是密文）：没有 __DATA__ 可比，改用明文时间戳 __UPDATED__
+        var um = t.match(/window\.__UPDATED__=("(?:[^"\\]|\\.)*");/);
+        if (um) {
+          var nu = '';
+          try { nu = JSON.parse(um[1]); } catch (e) {}
+          var cur = window.__UPDATED__ || (STATIC && STATIC.fetchedAt) || '';
+          if (nu && cur && nu !== cur) {
+            location.replace(location.pathname + '?v=' + Date.now());
+          } else if (manual) {
+            toast('已是最新（数据抓取于 ' + (cur || '?') + '）');
+          }
+          return;
+        }
+
         var m = t.match(/window\.__DATA__=(\{[\s\S]*?\});/);
         if (!m) { if (manual) toast('页面格式变了，刷新一下就好'); return; }
         var nd;

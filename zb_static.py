@@ -161,6 +161,13 @@ def _render(payload: dict, out_file: Path, log=print, presets: dict | None = Non
             boot += "window.__PRESETS__=" + dump(presets) + ";"
         boot += "</script>"
 
+    # 明文时间戳：页面数据现在是密文，前端没法再靠 window.__DATA__ 比对新旧
+    # （结果就是"数据快照 更新于 5 小时前"一直不自动刷新）。留一个明文的
+    # fetchedAt，前端只用它判断"有没有新版本"。
+    _stamp = str(payload.get("fetchedAt") or "")
+    if boot.endswith("</script>"):
+        boot = boot[:-len("</script>")] + "window.__UPDATED__=" + dump(_stamp) + ";</script>"
+
     html = html.replace('<link rel="stylesheet" href="style.css">',
                         "<style>\n" + css + "\n</style>")
     html = html.replace('<script src="app.js"></script>',
